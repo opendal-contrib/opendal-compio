@@ -226,6 +226,8 @@ mod tests {
     use opendal_core::Operator;
     use opendal_core::raw::oio::PositionRead;
     use opendal_core::raw::oio::Read;
+    use opendal_testkit::ReadAction;
+    use opendal_testkit::ReadChecker;
 
     use super::*;
     use crate::Compfs;
@@ -289,6 +291,35 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_reader_offset_out_of_order_and_tail_reads() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let mut checker = ReadChecker::new(257);
+        std::fs::write(temp_dir.path().join("data"), checker.data()).unwrap();
+
+        let op = Operator::new(Compfs::default().root(temp_dir.path().to_str().unwrap())).unwrap();
+        let reader = op.reader("data").await.unwrap();
+        let actions = [
+            ReadAction::Read(19, 64),
+            ReadAction::Read(200, 32),
+            ReadAction::Read(64, 48),
+            ReadAction::Read(241, 16),
+        ];
+
+        checker.check(reader.clone(), &actions).await;
+
+        let data_len = checker.data().len();
+        for action in actions {
+            let ReadAction::Read(offset, size) = action;
+            assert!(offset + size <= data_len);
+            let actual = reader
+                .read(offset as u64..(offset + size) as u64)
+                .await
+                .unwrap();
+            assert_eq!(actual.len(), size, "offset={offset} size={size}");
+        }
     }
 
     #[tokio::test]
