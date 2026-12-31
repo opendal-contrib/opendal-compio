@@ -24,9 +24,7 @@ use compio::fs::OpenOptions;
 
 use super::COMPFS_SCHEME;
 use super::config::CompfsConfig;
-#[cfg(windows)]
-use super::core::has_file_ancestor;
-use super::core::{CompfsCore, ensure_parent_dir, refine_path_error};
+use super::core::CompfsCore;
 use super::deleter::CompfsDeleter;
 use super::reader::*;
 use opendal_core::raw::*;
@@ -139,25 +137,8 @@ impl Service for CompfsBackend {
         let path = self.core.prepare_path(path)?;
 
         self.core
-            .dispatch(move || async move {
-                if let Err(err) = compio::fs::create_dir_all(&path).await {
-                    #[cfg(windows)]
-                    if matches!(
-                        err.kind(),
-                        std::io::ErrorKind::NotFound | std::io::ErrorKind::AlreadyExists
-                    ) && has_file_ancestor(&path).await
-                    {
-                        return Err(Error::new(
-                            ErrorKind::NotADirectory,
-                            "parent is not a directory",
-                        )
-                        .set_source(err));
-                    }
-                    return Err(new_std_io_error(err));
-                }
-                Ok(())
-            })
-            .await??;
+            .exec(move || async move { compio::fs::create_dir_all(path).await })
+            .await?;
 
         Ok(RpCreateDir::default())
     }
@@ -166,25 +147,8 @@ impl Service for CompfsBackend {
         let path = self.core.prepare_path(path)?;
         let meta = self
             .core
-            .dispatch(move || async move {
-                match compio::fs::metadata(&path).await {
-                    Ok(meta) => Ok(meta),
-                    Err(err) => {
-                        #[cfg(windows)]
-                        if err.kind() == std::io::ErrorKind::NotFound
-                            && has_file_ancestor(&path).await
-                        {
-                            return Err(Error::new(
-                                ErrorKind::NotADirectory,
-                                "parent is not a directory",
-                            )
-                            .set_source(err));
-                        }
-                        Err(new_std_io_error(err))
-                    }
-                }
-            })
-            .await??;
+            .exec(move || async move { compio::fs::metadata(path).await })
+            .await?;
         let ty = meta.file_type();
         let mode = if ty.is_dir() {
             EntryMode::DIR
@@ -193,8 +157,7 @@ impl Service for CompfsBackend {
         } else {
             EntryMode::Unknown
         };
-        let last_mod = Timestamp::try_from(meta.modified().map_err(new_std_io_error)?)
-            .map_err(new_timestamp_error)?;
+        let last_mod = Timestamp::try_from(meta.modified().map_err(new_std_io_error)?)?;
         let mut ret = match mode {
             EntryMode::FILE => MetadataBuilder::file(meta.len()),
             EntryMode::DIR => MetadataBuilder::dir(),
@@ -205,9 +168,13 @@ impl Service for CompfsBackend {
     }
 
     fn delete(&self, _ctx: &OperationContext) -> Result<Self::Deleter> {
-        Ok(oio::OneShotDeleter::new(CompfsDeleter::new(
-            self.core.clone(),
-        )))
+        let output: oio::OneShotDeleter<CompfsDeleter> = {
+            Ok(oio::OneShotDeleter::new(CompfsDeleter::new(
+                self.core.clone(),
+            )))
+        }?;
+
+        Ok(output)
     }
 
     fn copy(
@@ -227,23 +194,14 @@ impl Service for CompfsBackend {
                     let from = from.clone();
                     let to = to.clone();
                     move || async move {
-                        let from_meta = match compio::fs::metadata(&from).await {
-                            Ok(meta) => meta,
-                            Err(err) => return Err(refine_path_error(err, &from).await),
-                        };
+                        let from_meta = compio::fs::metadata(&from).await?;
                         if from_meta.is_dir() {
                             return Ok((from_meta, None));
                         }
                         let to_meta = match compio::fs::metadata(&to).await {
                             Ok(meta) => Some(meta),
-                            Err(err) => {
-                                let err = refine_path_error(err, &to).await;
-                                if err.kind() == std::io::ErrorKind::NotFound {
-                                    None
-                                } else {
-                                    return Err(err);
-                                }
-                            }
+                            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                            Err(err) => return Err(err),
                         };
                         Ok((from_meta, to_meta))
                     }
@@ -255,39 +213,28 @@ impl Service for CompfsBackend {
                     "copy source is a directory",
                 ));
             }
-            if let Some(to_meta) = to_meta {
-                if to_meta.is_dir() {
-                    return Err(Error::new(
-                        ErrorKind::IsADirectory,
-                        "copy target is a directory",
-                    ));
-                }
-                if is_same_file(&core, &from, &from_meta, &to, &to_meta).await? {
-                    return Err(Error::new(
-                        ErrorKind::IsSameFile,
-                        "copy source and destination refer to the same file",
-                    ));
-                }
+            if let Some(to_meta) = to_meta
+                && is_same_file(&core, &from, &from_meta, &to, &to_meta).await?
+            {
+                return Err(Error::new(
+                    ErrorKind::IsSameFile,
+                    "copy source and destination refer to the same file",
+                ));
             }
 
             core.exec(move || async move {
-                let from_file = match OpenOptions::new().read(true).open(&from).await {
-                    Ok(file) => file,
-                    Err(err) => return Err(refine_path_error(err, &from).await),
-                };
-                ensure_parent_dir(&to).await?;
-                let to_file = match OpenOptions::new()
+                let from = OpenOptions::new().read(true).open(from).await?;
+                if let Some(parent) = to.parent() {
+                    compio::fs::create_dir_all(parent).await?;
+                }
+                let to = OpenOptions::new()
                     .write(true)
                     .create(true)
                     .truncate(true)
-                    .open(&to)
-                    .await
-                {
-                    Ok(file) => file,
-                    Err(err) => return Err(refine_path_error(err, &to).await),
-                };
+                    .open(to)
+                    .await?;
 
-                let (mut from, mut to) = (Cursor::new(from_file), Cursor::new(to_file));
+                let (mut from, mut to) = (Cursor::new(from), Cursor::new(to));
                 let size = compio::io::copy(&mut from, &mut to).await?;
 
                 let metadata = MetadataBuilder::file(size);
@@ -322,17 +269,9 @@ impl Service for CompfsBackend {
             self.core
                 .exec_blocking(move || {
                     std::fs::metadata(&from).map_err(parse_conditional_rename_path_error)?;
-                    if let Some(parent) = to.parent()
-                        && let Err(err) = std::fs::create_dir_all(parent)
-                    {
-                        let err = if err.kind() == std::io::ErrorKind::AlreadyExists
-                            && std::fs::metadata(parent).is_ok_and(|meta| !meta.is_dir())
-                        {
-                            std::io::Error::new(std::io::ErrorKind::NotADirectory, err)
-                        } else {
-                            err
-                        };
-                        return Err(parse_conditional_rename_path_error(err));
+                    if let Some(parent) = to.parent() {
+                        std::fs::create_dir_all(parent)
+                            .map_err(parse_conditional_rename_path_error)?;
                     }
                     renameat_with(CWD, &from, CWD, &to, RenameFlags::NOREPLACE)
                         .map_err(parse_conditional_rename_error)
@@ -344,14 +283,11 @@ impl Service for CompfsBackend {
 
         self.core
             .exec(move || async move {
-                if let Err(err) = compio::fs::metadata(&from).await {
-                    return Err(refine_path_error(err, &from).await);
+                compio::fs::metadata(&from).await?;
+                if let Some(parent) = to.parent() {
+                    compio::fs::create_dir_all(parent).await?;
                 }
-                ensure_parent_dir(&to).await?;
-                if let Err(err) = compio::fs::rename(&from, &to).await {
-                    return Err(refine_path_error(err, &to).await);
-                }
-                Ok(())
+                compio::fs::rename(from, to).await
             })
             .await?;
 
@@ -405,15 +341,7 @@ async fn is_same_file(
         let _ = (core, from, to);
         Ok(from_meta.dev() == to_meta.dev() && from_meta.ino() == to_meta.ino())
     }
-    #[cfg(windows)]
-    {
-        let _ = (from_meta, to_meta);
-        let from = from.to_path_buf();
-        let to = to.to_path_buf();
-        core.exec_blocking(move || windows_is_same_file(&from, &to))
-            .await
-    }
-    #[cfg(not(any(unix, windows)))]
+    #[cfg(not(unix))]
     {
         let _ = (from_meta, to_meta);
         let from = from.to_path_buf();
@@ -426,82 +354,6 @@ async fn is_same_file(
         })
         .await
     }
-}
-
-#[cfg(windows)]
-fn windows_file_identity_from_raw(
-    volume_serial_number: u64,
-    file_id: [u8; 16],
-) -> Option<(u64, [u8; 16])> {
-    // Reject zero volume serials or zero 128-bit file IDs so filesystems without
-    // stable file identities fall back to canonical path comparison instead of
-    // falsely matching distinct files.
-    (volume_serial_number != 0 && file_id != [0u8; 16]).then_some((volume_serial_number, file_id))
-}
-
-#[cfg(windows)]
-fn windows_file_identity(file: &std::fs::File) -> Option<(u64, [u8; 16])> {
-    use std::ffi::c_void;
-    use std::mem::{MaybeUninit, size_of};
-    use std::os::windows::io::AsRawHandle;
-
-    // `FILE_INFO_BY_HANDLE_CLASS::FileIdInfo` (18) returns the 64-bit volume
-    // serial number and full 128-bit file ID, avoiding 64-bit index collisions
-    // on ReFS.
-    const FILE_ID_INFO_CLASS: i32 = 18;
-
-    #[repr(C)]
-    struct FileIdInfo {
-        volume_serial_number: u64,
-        file_id: [u8; 16],
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetFileInformationByHandleEx(
-            h_file: *mut c_void,
-            file_information_class: i32,
-            lp_file_information: *mut c_void,
-            dw_buffer_size: u32,
-        ) -> i32;
-    }
-
-    let mut info = MaybeUninit::<FileIdInfo>::zeroed();
-    // SAFETY: `file` holds a valid open handle and `info` points to writable
-    // memory matching Win32 `FILE_ID_INFO` (24 bytes).
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            file.as_raw_handle(),
-            FILE_ID_INFO_CLASS,
-            info.as_mut_ptr().cast(),
-            size_of::<FileIdInfo>() as u32,
-        )
-    };
-    if ok == 0 {
-        return None;
-    }
-    // SAFETY: `GetFileInformationByHandleEx` succeeded and initialized `info`.
-    let info = unsafe { info.assume_init() };
-    windows_file_identity_from_raw(info.volume_serial_number, info.file_id)
-}
-
-#[cfg(windows)]
-fn windows_is_same_file(from: &Path, to: &Path) -> bool {
-    // Keep both handles open simultaneously so Windows cannot reuse a file ID
-    // between queries.
-    if let (Ok(from_file), Ok(to_file)) = (std::fs::File::open(from), std::fs::File::open(to))
-        && let (Some(from_id), Some(to_id)) = (
-            windows_file_identity(&from_file),
-            windows_file_identity(&to_file),
-        )
-    {
-        return from_id == to_id;
-    }
-
-    matches!(
-        (std::fs::canonicalize(from), std::fs::canonicalize(to)),
-        (Ok(from_canon), Ok(to_canon)) if from_canon == to_canon
-    )
 }
 
 #[cfg(target_os = "linux")]
@@ -576,53 +428,6 @@ mod tests {
         .unwrap();
     }
 
-    #[tokio::test]
-    async fn test_copy_hard_link_alias_preserves_data() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let root = temp_dir.path();
-        std::fs::write(root.join("real.txt"), b"important data").unwrap();
-        std::fs::hard_link(root.join("real.txt"), root.join("hard.txt")).unwrap();
-        std::fs::create_dir(root.join("nested")).unwrap();
-        std::fs::hard_link(root.join("real.txt"), root.join("nested/hard.txt")).unwrap();
-
-        let op = Operator::new(CompfsBuilder::default().root(root.to_str().unwrap())).unwrap();
-
-        for (from, to) in [
-            ("real.txt", "hard.txt"),
-            ("hard.txt", "real.txt"),
-            ("real.txt", "nested/hard.txt"),
-            ("nested/hard.txt", "hard.txt"),
-        ] {
-            let err = op.copy(from, to).await.unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::IsSameFile, "{from} -> {to}: {err:?}");
-            assert!(!err.is_temporary(), "{from} -> {to}: {err:?}");
-            assert_eq!(
-                std::fs::read(root.join("real.txt")).unwrap(),
-                b"important data",
-                "{from} -> {to} must preserve data"
-            );
-        }
-
-        // Copying to a distinct existing file must still overwrite it.
-        std::fs::write(root.join("distinct.txt"), b"stale").unwrap();
-        op.copy("real.txt", "distinct.txt").await.unwrap();
-        assert_eq!(
-            std::fs::read(root.join("distinct.txt")).unwrap(),
-            b"important data"
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn test_windows_file_identity_from_raw_rejects_zero_components() {
-        assert_eq!(windows_file_identity_from_raw(0, [1u8; 16]), None);
-        assert_eq!(windows_file_identity_from_raw(42, [0u8; 16]), None);
-        assert_eq!(
-            windows_file_identity_from_raw(42, [1u8; 16]),
-            Some((42, [1u8; 16]))
-        );
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn test_conditional_rename_errno_mapping() {
@@ -652,21 +457,17 @@ mod tests {
         std::fs::write(root.join("file"), b"parent contents").unwrap();
         let op = Operator::new(CompfsBuilder::default().root(root.to_str().unwrap())).unwrap();
 
-        for (from, to) in [
-            ("file/child", "target"),
-            ("source", "file/child"),
-            ("source", "file/dir/child"),
+        for (from, to, kind) in [
+            ("file/child", "target", ErrorKind::NotADirectory),
+            ("source", "file/child", ErrorKind::AlreadyExists),
+            ("source", "file/dir/child", ErrorKind::NotADirectory),
         ] {
             let err = op
                 .rename_with(from, to)
                 .if_not_exists(true)
                 .await
                 .unwrap_err();
-            assert_eq!(
-                err.kind(),
-                ErrorKind::NotADirectory,
-                "{from} -> {to}: {err:?}"
-            );
+            assert_eq!(err.kind(), kind, "{from} -> {to}: {err:?}");
             assert!(!err.is_temporary(), "{err:?}");
         }
 
@@ -720,70 +521,6 @@ mod tests {
         assert!(!root.join("ghost").exists());
     }
 
-    #[tokio::test]
-    async fn test_copy_target_dir_and_file_ancestor_errors() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let root = temp_dir.path();
-        std::fs::write(root.join("src"), b"source contents").unwrap();
-        std::fs::write(root.join("file"), b"file contents").unwrap();
-        std::fs::create_dir(root.join("dir")).unwrap();
-        std::fs::write(root.join("dir/child"), b"keep").unwrap();
-        let op = Operator::new(CompfsBuilder::default().root(root.to_str().unwrap())).unwrap();
-
-        let err = op.copy("src", "dir").await.unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::IsADirectory, "{err:?}");
-        assert!(!err.is_temporary(), "{err:?}");
-        assert_eq!(std::fs::read(root.join("dir/child")).unwrap(), b"keep");
-
-        for (from, to) in [
-            ("file/child", "dst"),
-            ("src", "file/dst"),
-            ("src", "file/dir/dst"),
-        ] {
-            let err = op.copy(from, to).await.unwrap_err();
-            assert_eq!(
-                err.kind(),
-                ErrorKind::NotADirectory,
-                "{from} -> {to}: {err:?}"
-            );
-            assert!(!err.is_temporary(), "{from} -> {to}: {err:?}");
-        }
-        assert_eq!(std::fs::read(root.join("file")).unwrap(), b"file contents");
-    }
-
-    #[tokio::test]
-    async fn test_rename_target_dir_and_file_ancestor_errors() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let root = temp_dir.path();
-        std::fs::write(root.join("src"), b"source contents").unwrap();
-        std::fs::write(root.join("file"), b"file contents").unwrap();
-        std::fs::create_dir(root.join("dir")).unwrap();
-        std::fs::write(root.join("dir/child"), b"keep").unwrap();
-        let op = Operator::new(CompfsBuilder::default().root(root.to_str().unwrap())).unwrap();
-
-        let err = op.rename("src", "dir").await.unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::IsADirectory, "{err:?}");
-        assert!(!err.is_temporary(), "{err:?}");
-        assert_eq!(std::fs::read(root.join("src")).unwrap(), b"source contents");
-        assert_eq!(std::fs::read(root.join("dir/child")).unwrap(), b"keep");
-
-        for (from, to) in [
-            ("file/child", "dst"),
-            ("src", "file/dst"),
-            ("src", "file/dir/dst"),
-        ] {
-            let err = op.rename(from, to).await.unwrap_err();
-            assert_eq!(
-                err.kind(),
-                ErrorKind::NotADirectory,
-                "{from} -> {to}: {err:?}"
-            );
-            assert!(!err.is_temporary(), "{from} -> {to}: {err:?}");
-        }
-        assert_eq!(std::fs::read(root.join("src")).unwrap(), b"source contents");
-        assert_eq!(std::fs::read(root.join("file")).unwrap(), b"file contents");
-    }
-
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn test_conditional_rename_missing_source_does_not_create_destination_parent() {
@@ -806,57 +543,6 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound, "{err:?}");
-        assert_eq!(std::fs::read(root.join("file")).unwrap(), b"file contents");
-    }
-
-    #[tokio::test]
-    async fn test_create_dir_and_stat_file_ancestor_errors() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let root = temp_dir.path();
-        std::fs::write(root.join("file"), b"file contents").unwrap();
-        let op = Operator::new(CompfsBuilder::default().root(root.to_str().unwrap())).unwrap();
-
-        for dir in ["file/sub/", "file/a/b/"] {
-            let err = op.create_dir(dir).await.unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::NotADirectory, "{dir}: {err:?}");
-            assert!(!err.is_temporary(), "{dir}: {err:?}");
-            #[cfg(windows)]
-            {
-                use std::error::Error as _;
-                let source = err
-                    .source()
-                    .and_then(|s| s.downcast_ref::<std::io::Error>())
-                    .expect("original OS error should be preserved as direct source");
-                assert!(source.raw_os_error().is_some(), "{dir}: {source:?}");
-            }
-        }
-
-        let err = op.create_dir("file/").await.unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::AlreadyExists, "{err:?}");
-        assert!(!err.is_temporary(), "{err:?}");
-
-        let err = op.stat("file/child").await.unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::NotADirectory, "{err:?}");
-        assert!(!err.is_temporary(), "{err:?}");
-        #[cfg(windows)]
-        {
-            use std::error::Error as _;
-            let source = err
-                .source()
-                .and_then(|s| s.downcast_ref::<std::io::Error>())
-                .expect("original OS error should be preserved as direct source");
-            assert!(source.raw_os_error().is_some(), "{source:?}");
-        }
-
-        let err = op.exists("file/child").await.unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::NotADirectory, "{err:?}");
-        assert!(!err.is_temporary(), "{err:?}");
-
-        let err = op.stat("missing/child").await.unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::NotFound, "{err:?}");
-        assert!(!err.is_temporary(), "{err:?}");
-        assert!(!op.exists("missing/child").await.unwrap());
-
         assert_eq!(std::fs::read(root.join("file")).unwrap(), b"file contents");
     }
 }

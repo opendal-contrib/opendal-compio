@@ -1,5 +1,10 @@
 # opendal-http-transport-cyper
 
+[![CI](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/opendal-contrib/opendal-compio/blob/main/LICENSE)
+
+> **Note:** This project is maintained by the Apache OpenDAL™ PMC as a community-supported out-of-tree component under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
+
 Cyper-based HTTP transport for [Apache OpenDAL](https://opendal.apache.org).
 
 `CyperTransport` implements OpenDAL's `HttpTransport` trait with
@@ -47,7 +52,7 @@ takes precedence when both Cyper TLS features are enabled.
 
 ## License and Trademarks
 
-Licensed under the Apache License, Version 2.0.
+Licensed under the Apache License, Version 2.0. See [LICENSE](https://github.com/opendal-contrib/opendal-compio/blob/main/LICENSE) and [NOTICE](https://github.com/opendal-contrib/opendal-compio/blob/main/NOTICE).
 
 Apache OpenDAL, OpenDAL, and the OpenDAL logo are either registered trademarks
 or trademarks of The Apache Software Foundation.

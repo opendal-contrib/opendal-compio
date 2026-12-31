@@ -1,20 +1,14 @@
 # Apache OpenDAL™ Compfs Service
 
+[![CI](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/opendal-contrib/opendal-compio/blob/main/LICENSE)
+
+> **Note:** This project is maintained by the Apache OpenDAL™ PMC as a community-supported out-of-tree component under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
+
 `opendal-service-compfs` provides local filesystem access powered by `compio` for
 applications built with Apache OpenDAL™. The crate and the `opendal`
 `services-compfs` feature require Rust 1.95 or later.
 
-## Use through `opendal`
-
-Applications should normally enable this service through the `opendal` facade with the
-`services-compfs` feature:
-
-```shell
-cargo add opendal --features services-compfs
-```
-
-The service is available as `opendal::services::Compfs`. Configure the
-service builder, then pass it to `opendal::Operator::new`.
 
 ## Use with `opendal-core`
 
@@ -64,4 +58,4 @@ Otherwise, the operation returns `ErrorKind::Unsupported`.
 
 ## License
 
-Licensed under the Apache License, Version 2.0.
+Licensed under the Apache License, Version 2.0. See [LICENSE](https://github.com/opendal-contrib/opendal-compio/blob/main/LICENSE) and [NOTICE](https://github.com/opendal-contrib/opendal-compio/blob/main/NOTICE).
