@@ -1,12 +1,20 @@
-# Apache OpenDAL™ Compio Executor
+# opendal-executor-compio
 
 [![CI](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/opendal-contrib/opendal-compio/blob/main/LICENSE)
+[![crates.io](https://img.shields.io/crates/v/opendal-executor-compio.svg)](https://crates.io/crates/opendal-executor-compio)
+[![docs.rs](https://img.shields.io/docsrs/opendal-executor-compio)](https://docs.rs/opendal-executor-compio)
 
-> **Note:** This project is maintained by the Apache OpenDAL™ PMC as a community-supported out-of-tree component under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
+> **Note:** `opendal-executor-compio` is independently developed and released by the community and maintained outside the Apache Software Foundation (ASF). The Apache OpenDAL PMC does not maintain, audit, endorse, provide user support, or handle security/CVE reports for this project. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
 
 `opendal-executor-compio` runs OpenDAL background tasks on a Compio dispatcher and provides timers that
 work independently of its task queue.
+
+## Compatibility
+
+| `opendal-executor-compio` | `opendal-core` | Compio | Rust |
+| :--- | :--- | :--- | :--- |
+| 0.60.0 | 0.60.0 | 0.19 | 1.95+ |
 
 ## Use Compio with an operator
 

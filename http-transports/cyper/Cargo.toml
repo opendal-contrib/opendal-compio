@@ -17,6 +17,10 @@ description = "Community-supported Cyper HTTP transport implementation for Apach
 name = "opendal-http-transport-cyper"
 readme = "README.md"
 
+categories = ["asynchronous", "network-programming", "web-programming::http-client"]
+documentation = "https://docs.rs/opendal-http-transport-cyper"
+keywords = ["opendal", "compio", "cyper", "http", "transport"]
+
 edition = "2024"
 homepage = "https://github.com/opendal-contrib/opendal-compio"
 license = "Apache-2.0"

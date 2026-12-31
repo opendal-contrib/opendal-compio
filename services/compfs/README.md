@@ -1,18 +1,24 @@
-# Apache OpenDAL™ Compfs Service
+# opendal-service-compfs
 
 [![CI](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/opendal-contrib/opendal-compio/blob/main/LICENSE)
+[![crates.io](https://img.shields.io/crates/v/opendal-service-compfs.svg)](https://crates.io/crates/opendal-service-compfs)
+[![docs.rs](https://img.shields.io/docsrs/opendal-service-compfs)](https://docs.rs/opendal-service-compfs)
 
-> **Note:** This project is maintained by the Apache OpenDAL™ PMC as a community-supported out-of-tree component under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
+> **Note:** `opendal-service-compfs` is independently developed and released by the community and maintained outside the Apache Software Foundation (ASF). The Apache OpenDAL PMC does not maintain, audit, endorse, provide user support, or handle security/CVE reports for this project. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
 
 `opendal-service-compfs` provides local filesystem access powered by `compio` for
-applications built with Apache OpenDAL™. The crate and the `opendal`
-`services-compfs` feature require Rust 1.95 or later.
+applications built with Apache OpenDAL™. This crate requires Rust 1.95 or later.
 
+## Compatibility
+
+| `opendal-service-compfs` | `opendal-core` | Compio | Rust |
+| :--- | :--- | :--- | :--- |
+| 0.60.0 | 0.60.0 | 0.19 | 1.95+ |
 
 ## Use with `opendal-core`
 
-Add the split crates directly:
+Add the crates directly:
 
 ```shell
 cargo add opendal-core opendal-service-compfs
@@ -28,13 +34,16 @@ fn build_operator(builder: Compfs) -> Result<Operator> {
     Operator::new(builder)
 }
 
-fn register_for_uri() {
+fn build_operator_from_uri() -> Result<Operator> {
     register_compfs_service(OperatorRegistry::get());
+    Operator::from_uri("compfs:///tmp/data")
 }
 ```
 
-`register_for_uri` is only needed for scheme-driven construction through
-`Operator::from_uri` or `Operator::via_iter`.
+Direct construction through `Operator::new` does not require registration.
+Before scheme-driven construction through `Operator::from_uri` or
+`Operator::via_iter` with a `compfs://` URI, register the service with
+`register_compfs_service(OperatorRegistry::get())`.
 
 Services that send HTTP requests also require an HTTP transport in
 `OperationContext`. See the
@@ -52,9 +61,9 @@ Otherwise, the operation returns `ErrorKind::Unsupported`.
 
 ## Documentation
 
-- [Service configuration and examples](https://opendal.apache.org/services/compfs)
+- [Crate package](https://crates.io/crates/opendal-service-compfs)
 - [Rust API documentation](https://docs.rs/opendal-service-compfs)
-- [Apache OpenDAL documentation](https://opendal.apache.org/docs/)
+- [Repository README](https://github.com/opendal-contrib/opendal-compio#readme)
 
 ## License
 

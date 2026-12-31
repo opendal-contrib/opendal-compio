@@ -2,14 +2,22 @@
 
 [![CI](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/opendal-compio/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/opendal-contrib/opendal-compio/blob/main/LICENSE)
+[![crates.io](https://img.shields.io/crates/v/opendal-http-transport-cyper.svg)](https://crates.io/crates/opendal-http-transport-cyper)
+[![docs.rs](https://img.shields.io/docsrs/opendal-http-transport-cyper)](https://docs.rs/opendal-http-transport-cyper)
 
-> **Note:** This project is maintained by the Apache OpenDAL™ PMC as a community-supported out-of-tree component under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
+> **Note:** `opendal-http-transport-cyper` is independently developed and released by the community and maintained outside the Apache Software Foundation (ASF). The Apache OpenDAL PMC does not maintain, audit, endorse, provide user support, or handle security/CVE reports for this project. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
 
-Cyper-based HTTP transport for [Apache OpenDAL](https://opendal.apache.org).
+Cyper-based HTTP transport for Apache OpenDAL.
 
 `CyperTransport` implements OpenDAL's `HttpTransport` trait with
 [Cyper](https://crates.io/crates/cyper), an HTTP client for Compio 0.19. This
 crate requires Rust 1.95 or later.
+
+## Compatibility
+
+| `opendal-http-transport-cyper` | `opendal-core` | Cyper | Compio | Rust |
+| :--- | :--- | :--- | :--- | :--- |
+| 0.60.0 | 0.60.0 | 0.9 | 0.19 | 1.95+ |
 
 ## Use Cyper with an operator
 

@@ -17,6 +17,10 @@ description = "Community-supported Compfs service implementation for Apache Open
 name = "opendal-service-compfs"
 readme = "README.md"
 
+categories = ["asynchronous", "filesystem"]
+documentation = "https://docs.rs/opendal-service-compfs"
+keywords = ["opendal", "compio", "compfs", "filesystem", "storage"]
+
 edition = "2024"
 homepage = "https://github.com/opendal-contrib/opendal-compio"
 license = "Apache-2.0"

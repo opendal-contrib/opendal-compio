@@ -17,6 +17,10 @@ description = "Community-supported Compio executor implementation for Apache Ope
 name = "opendal-executor-compio"
 readme = "README.md"
 
+categories = ["asynchronous"]
+documentation = "https://docs.rs/opendal-executor-compio"
+keywords = ["opendal", "compio", "executor", "runtime", "async"]
+
 edition = "2024"
 homepage = "https://github.com/opendal-contrib/opendal-compio"
 license = "Apache-2.0"
