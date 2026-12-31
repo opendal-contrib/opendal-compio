@@ -1,1 +1,15 @@
-../../../NOTICE
+opendal-compio
+
+This repository contains software derived from Apache OpenDAL:
+
+Apache OpenDAL
+Copyright 2023-2026 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+opendal-compio is independently developed and released by the community and
+maintained outside the Apache Software Foundation (ASF). It is not an Apache
+Software Foundation project or release. The Apache OpenDAL PMC does not
+maintain, audit, endorse, provide user support, or handle security/CVE reports
+for this project.
