@@ -105,17 +105,17 @@ fn client_for_runtime(runtime: &Runtime) -> Result<cyper::Client> {
             use std::sync::Arc;
 
             // Reqwest can enable another Rustls provider in the same executable.
-            let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_safe_default_protocol_versions()
-            .and_then(BuilderVerifierExt::with_platform_verifier)
-            .map_err(|err| {
-                Error::new(ErrorKind::ConfigInvalid, "initialize Cyper Rustls client")
-                    .with_operation("cyper::fetch")
-                    .set_source(err)
-            })?
-            .with_no_client_auth();
+            #[allow(deprecated)]
+            let provider = rustls::crypto::ring::default_provider();
+            let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+                .with_safe_default_protocol_versions()
+                .and_then(BuilderVerifierExt::with_platform_verifier)
+                .map_err(|err| {
+                    Error::new(ErrorKind::ConfigInvalid, "initialize Cyper Rustls client")
+                        .with_operation("cyper::fetch")
+                        .set_source(err)
+                })?
+                .with_no_client_auth();
             config.alpn_protocols = vec![b"http/1.1".to_vec()];
             builder.use_rustls(Arc::new(config))
         };
